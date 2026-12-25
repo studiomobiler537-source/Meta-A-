@@ -1,0 +1,13 @@
+[Unit]
+Description=FRAME STUDIO persistent video worker
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/FRAME-STUDIO
+ExecStart=%h/FRAME-STUDIO/video-engine/.venv/bin/python -m video_engine.worker
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
