@@ -19,7 +19,7 @@ O diagnóstico consulta CPU, memória RAM, GPU NVIDIA, VRAM, driver, CUDA/PyTorc
 - Instale Python 3.11+.
 - Execute `video_engine/install_windows.ps1` no PowerShell.
 - Inicie `video_engine/run_windows.bat`.
-- Em outro terminal, na raiz do repositório, inicie a API: `python -m uvicorn server.main:app --host 127.0.0.1 --port 8001`.
+- Em outro terminal, na raiz do repositório, inicie a API: `video_engine/.venv/Scripts/python.exe -m uvicorn server.main:app --host 127.0.0.1 --port 8001`.
 
 O script incluído inicia o worker em terminal. Para mantê-lo após fechar a sessão do usuário, ele ainda precisa ser registrado como tarefa agendada/serviço do Windows. No Linux, existe um modelo systemd em `video_engine/frame-engine.service.example`.
 
