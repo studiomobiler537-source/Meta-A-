@@ -1,6 +1,7 @@
 """SQLite-backed durable job queue shared by API and standalone worker."""
 from __future__ import annotations
 import json, sqlite3, uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -9,13 +10,17 @@ from .config import DB_PATH
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
-def connect() -> sqlite3.Connection:
+@contextmanager
+def connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(DB_PATH, timeout=30)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA foreign_keys=ON")
-    return db
+    try:
+        yield db
+    finally:
+        db.close()
 
 def initialize() -> None:
     with connect() as db:
