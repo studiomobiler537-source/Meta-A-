@@ -1,6 +1,7 @@
 """ComfyUI adapter for a locally installed, user-configured video workflow."""
 from __future__ import annotations
 import json,os,time,uuid,urllib.parse,urllib.request
+import websocket
 from pathlib import Path
 from typing import Callable
 from ..config import OUTPUT_DIR
@@ -53,30 +54,54 @@ class ComfyUIProvider:
    copied=self.comfy_input/(job["job_id"]+video_ref.suffix.lower())
    shutil.copy2(video_ref,copied)
    graph[self.video_node].setdefault("inputs",{})[self.video_input]=copied.name
+  client_id="frame-studio-"+uuid.uuid4().hex
+  ws=None
+  try:
+   ws_url=self.base.replace("https://","wss://").replace("http://","ws://")+"/ws?clientId="+client_id
+   ws=websocket.create_connection(ws_url,timeout=2,enable_multithread=True)
+  except Exception:
+   ws=None
   progress(3,"Enviando workflow","Enviando a tarefa para o modelo local.")
-  response=json.loads(self._request("/prompt",json.dumps({"prompt":graph,"client_id":"frame-studio-local"}).encode()))
+  response=json.loads(self._request("/prompt",json.dumps({"prompt":graph,"client_id":client_id}).encode()))
   prompt_id=response.get("prompt_id")
   if not prompt_id: raise RuntimeError("ComfyUI recusou o workflow: "+json.dumps(response.get("node_errors",response),ensure_ascii=False)[:1000])
-  deadline=time.time()+self.timeout; stage=""
-  while time.time()<deadline:
-   time.sleep(3)
-   history=json.loads(self._request("/history/"+urllib.parse.quote(prompt_id)))
-   item=history.get(prompt_id)
-   if not item:
-    if stage!="queued": progress(5,"Na fila","Aguardando o modelo local."); stage="queued"
-    continue
-   status=item.get("status",{})
-   if status.get("status_str")=="error": raise RuntimeError("Workflow falhou no ComfyUI. Consulte o terminal do ComfyUI.")
-   for node in item.get("outputs",{}).values():
-    for key in ("videos","gifs"):
-     for file in node.get(key,[]):
-      if Path(file.get("filename","")).suffix.lower()!=".mp4": continue
-      query=urllib.parse.urlencode({k:file[k] for k in ("filename","subfolder","type") if k in file})
-      raw=self._request("/view?"+query,timeout=180)
-      target=OUTPUT_DIR/(job["job_id"]+".mp4"); target.write_bytes(raw)
-      if len(raw)<1024: raise RuntimeError("O arquivo MP4 recebido está incompleto.")
-      progress(99,"Validando MP4","O vídeo foi recebido; validando o arquivo final.")
-      return str(target)
-   if status.get("status_str")=="success" or status.get("completed"): raise RuntimeError("Workflow terminou sem MP4. Configure um nó Save Video com saída MP4.")
-   if stage!="running": progress(10,"Gerando vídeo","O modelo está processando os quadros."); stage="running"
-  raise TimeoutError("Tempo limite de geração excedido; a tarefa não será marcada como concluída.")
+  deadline=time.time()+self.timeout; stage="queued"
+  try:
+   while time.time()<deadline:
+    if ws is not None:
+     try:
+      event=json.loads(ws.recv()); kind=event.get("type",""); data=event.get("data",{})
+      if data.get("prompt_id") not in (None,prompt_id): continue
+      if kind=="progress":
+       maximum=max(1,int(data.get("max",1))); value=max(0,int(data.get("value",0)))
+       progress(5+90*min(1,value/maximum),"Gerando vídeo",f"Progresso real do modelo: {value}/{maximum}.")
+       stage="running"
+      elif kind=="executing" and data.get("node") is None: stage="finished"
+      elif kind=="execution_error": raise RuntimeError("ComfyUI informou erro durante a geração.")
+     except websocket.WebSocketTimeoutException:
+      pass
+     except (ValueError,websocket.WebSocketConnectionClosedException):
+      ws=None
+    else:
+     time.sleep(3)
+    history=json.loads(self._request("/history/"+urllib.parse.quote(prompt_id)))
+    item=history.get(prompt_id)
+    if not item:
+     if stage=="queued": progress(5,"Na fila","Aguardando o modelo local.")
+     continue
+    status=item.get("status",{})
+    if status.get("status_str")=="error": raise RuntimeError("Workflow falhou no ComfyUI. Consulte o terminal do ComfyUI.")
+    for node in item.get("outputs",{}).values():
+     for key in ("videos","gifs"):
+      for file in node.get(key,[]):
+       if Path(file.get("filename","")).suffix.lower()!=".mp4": continue
+       query=urllib.parse.urlencode({k:file[k] for k in ("filename","subfolder","type") if k in file})
+       raw=self._request("/view?"+query,timeout=180)
+       target=OUTPUT_DIR/(job["job_id"]+".mp4"); target.write_bytes(raw)
+       if len(raw)<1024: raise RuntimeError("O arquivo MP4 recebido está incompleto.")
+       progress(99,"Validando MP4","O vídeo foi recebido; validando o arquivo final.")
+       return str(target)
+    if status.get("status_str")=="success" or status.get("completed"): raise RuntimeError("Workflow terminou sem MP4. Configure um nó Save Video com saída MP4.")
+   raise TimeoutError("Tempo limite de geração excedido; a tarefa não será marcada como concluída.")
+  finally:
+   if ws is not None: ws.close()
