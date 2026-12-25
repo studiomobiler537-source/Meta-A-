@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 -c 'import sys; assert sys.version_info >= (3, 11), "Python 3.11+ é obrigatório"'
 python3 -m venv video_engine/.venv
 video_engine/.venv/bin/python -m pip install --upgrade pip
 video_engine/.venv/bin/python -m pip install -r requirements.txt
@@ -19,7 +20,6 @@ FRAME_COMFY_IMAGE_NODE=
 FRAME_COMFY_IMAGE_INPUT=image
 FRAME_COMFY_VIDEO_NODE=
 FRAME_COMFY_VIDEO_INPUT=file
-FRAME_COMFY_INPUT_DIR=
 FRAME_COMFY_INPUT_DIR=
 FRAME_COMFY_FPS=16
 FRAME_COMFY_WIDTH=832
