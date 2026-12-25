@@ -25,7 +25,7 @@ class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=10, max_length=20000)
     duration_seconds: int = Field(default=5, ge=3, le=60)
     aspect_ratio: str = Field(default="16:9", pattern=r"^(16:9|9:16|1:1)$")
-    reference_images: list[str] = Field(default_factory=list, max_length=4)
+    reference_images: list[str] = Field(default_factory=list, max_length=35)
 
 @app.get("/api/health")
 async def health():
