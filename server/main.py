@@ -1,6 +1,6 @@
 """Loopback-only API for FRAME STUDIO."""
 from __future__ import annotations
-import os,uuid,secrets
+import os,uuid,secrets,json,time,urllib.request
 from pathlib import Path
 from fastapi import FastAPI,File,Form,HTTPException,UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -33,7 +33,18 @@ async def health(): return {"ok":True,"service":"FRAME STUDIO local API","engine
 @app.get("/api/engine/health")
 async def engine_health():
  hw=inspect_hardware(); jobs=list_jobs(100)
- return {"ok":True,"hardware":hw,"queue":{"queued":sum(j["status"]=="queued" for j in jobs),"running":sum(j["status"] in ("preparing","generating","assembling") for j in jobs),"completed":sum(j["status"]=="completed" for j in jobs),"failed":sum(j["status"]=="failed" for j in jobs)},"model_status":"configured" if os.getenv("FRAME_VIDEO_PROVIDER","unconfigured")=="comfyui" else "not_configured","worker_note":"O worker precisa estar em execução no computador."}
+ heartbeat=DATA_DIR/"worker_heartbeat.json"; worker_online=False
+ try: worker_online=(time.time()-heartbeat.stat().st_mtime)<20
+ except OSError: pass
+ model_ready=False
+ if os.getenv("FRAME_VIDEO_PROVIDER","unconfigured")=="comfyui":
+  workflow=Path(os.getenv("FRAME_COMFY_WORKFLOW","video_engine/workflows/video_api.json")).expanduser()
+  if workflow.is_file() and os.getenv("FRAME_COMFY_PROMPT_NODE"):
+   try:
+    base=os.getenv("FRAME_COMFY_URL","http://127.0.0.1:8188").rstrip("/")
+    with urllib.request.urlopen(base+"/system_stats",timeout=2): model_ready=True
+   except Exception: pass
+ return {"ok":True,"hardware":hw,"queue":{"queued":sum(j["status"]=="queued" for j in jobs),"running":sum(j["status"] in ("preparing","generating","assembling") for j in jobs),"completed":sum(j["status"]=="completed" for j in jobs),"failed":sum(j["status"]=="failed" for j in jobs)},"model_status":"ready" if model_ready else "not_ready","worker_online":worker_online,"worker_note":"Worker ativo." if worker_online else "Worker não detectado; inicie a tarefa do motor."}
 @app.post("/api/jobs")
 async def create_job(body:GenerateRequest):
  refs=[]
