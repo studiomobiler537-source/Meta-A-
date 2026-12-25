@@ -44,7 +44,7 @@ async def engine_health():
     base=os.getenv("FRAME_COMFY_URL","http://127.0.0.1:8188").rstrip("/")
     with urllib.request.urlopen(base+"/system_stats",timeout=2): model_ready=True
    except Exception: pass
- return {"ok":True,"hardware":hw,"queue":{"queued":sum(j["status"]=="queued" for j in jobs),"running":sum(j["status"] in ("preparing","generating","assembling") for j in jobs),"completed":sum(j["status"]=="completed" for j in jobs),"failed":sum(j["status"]=="failed" for j in jobs)},"model_status":"ready" if model_ready else "not_ready","worker_online":worker_online,"worker_note":"Worker ativo." if worker_online else "Worker não detectado; inicie a tarefa do motor."}
+ return {"ok":True,"hardware":hw,"queue":{"queued":sum(j["status"]=="queued" for j in jobs),"running":sum(j["status"] in ("preparing","generating","assembling") for j in jobs),"completed":sum(j["status"]=="completed" for j in jobs),"failed":sum(j["status"]=="failed" for j in jobs)},"model_status":"comfyui_online_workflow_configured" if model_ready else "not_ready","worker_online":worker_online,"worker_note":"Worker ativo." if worker_online else "Worker não detectado; inicie a tarefa do motor."}
 @app.post("/api/jobs")
 async def create_job(body:GenerateRequest):
  refs=[]
