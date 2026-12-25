@@ -1,13 +1,12 @@
 import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field
 
-from server.providers.unconfigured import UnconfiguredVideoProvider
-from server.providers.base import VideoJobRequest
+from video_engine.engine import create_job as enqueue_job, get_job as read_job, list_jobs
+from video_engine.hardware import inspect_hardware
 
-app = FastAPI(title="Frame Studio API", version="0.1.0")
-provider = UnconfiguredVideoProvider()
+app = FastAPI(title="FRAME STUDIO Local Engine API", version="0.2.0")
 
 allowed_origins = [
     origin.strip()
@@ -22,55 +21,60 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 
-provider = UnconfiguredVideoProvider()
-
-
 class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=10, max_length=20000)
-    duration_minutes: int = Field(default=1, ge=1, le=24)
+    duration_seconds: int = Field(default=5, ge=3, le=60)
     aspect_ratio: str = Field(default="16:9", pattern=r"^(16:9|9:16|1:1)$")
-    reference_images: list[HttpUrl] = Field(default_factory=list, max_length=8)
-
+    reference_images: list[str] = Field(default_factory=list, max_length=4)
 
 @app.get("/api/health")
 async def health():
     return {
         "ok": True,
-        "service": "Frame Studio API",
-        "video_generation": "not_configured",
-        "message": "Planejamento disponível; renderização real ainda não configurada.",
+        "service": "FRAME STUDIO Local Engine API",
+        "video_generation": "model_not_configured",
+        "message": "A fila persistente está disponível; falta instalar e configurar um modelo real.",
     }
 
+@app.get("/api/engine/health")
+async def engine_health():
+    hardware = inspect_hardware()
+    jobs = list_jobs(100)
+    return {
+        "ok": True,
+        "hardware": hardware,
+        "queue": {
+            "queued": sum(j["status"] == "queued" for j in jobs),
+            "running": sum(j["status"] in ("preparing", "generating", "assembling") for j in jobs),
+            "completed": sum(j["status"] == "completed" for j in jobs),
+            "failed": sum(j["status"] == "failed" for j in jobs),
+        },
+        "model_status": "not_configured",
+        "worker_note": "O worker é um processo separado e precisa estar iniciado no computador.",
+    }
 
 @app.post("/api/jobs")
 async def create_job(body: GenerateRequest):
-    request = VideoJobRequest(
+    job = enqueue_job(
         prompt=body.prompt,
-        duration_seconds=body.duration_minutes * 60,
+        duration_seconds=body.duration_seconds,
         aspect_ratio=body.aspect_ratio,
-        reference_images=[str(url) for url in body.reference_images],
+        references=body.reference_images,
     )
-    try:
-        job = await provider.submit(request)
-        return {
-            "job_id": job.job_id,
-            "status": job.status,
-            "message": job.message,
-            "output_url": job.output_url,
-        }
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {
+        "job_id": job["job_id"],
+        "status": job["status"],
+        "progress": job["progress"],
+        "message": job["message"],
+    }
 
+@app.get("/api/jobs")
+async def recent_jobs():
+    return {"jobs": list_jobs(50)}
 
 @app.get("/api/jobs/{job_id}")
 async def get_job(job_id: str):
-    try:
-        job = await provider.get_job(job_id)
-        return {
-            "job_id": job.job_id,
-            "status": job.status,
-            "message": job.message,
-            "output_url": job.output_url,
-        }
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    job = read_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    return job
