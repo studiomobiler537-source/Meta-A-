@@ -42,10 +42,14 @@ class ComfyUIProvider:
     if node_id not in graph: raise RuntimeError(f"Nó configurado não existe: {node_id}")
     graph[node_id].setdefault("inputs",{}).update(values)
   image_ref=next((Path(x["path"]) for x in job.get("reference_images",[]) if x.get("path") and Path(x["path"]).is_file()),None)
+  if job.get("reference_images") and not self.image_node:
+   raise RuntimeError("Há fotos anexadas, mas FRAME_COMFY_IMAGE_NODE não foi configurado para este workflow.")
   if self.image_node and image_ref:
    if self.image_node not in graph: raise RuntimeError("Nó de imagem configurado não existe.")
    graph[self.image_node].setdefault("inputs",{})[self.image_input]=self._upload_image(image_ref)
   video_ref=next((Path(x["path"]) for x in job.get("reference_videos",[]) if x.get("path") and Path(x["path"]).is_file()),None)
+  if job.get("reference_videos") and not self.video_node:
+   raise RuntimeError("Há vídeos anexados, mas FRAME_COMFY_VIDEO_NODE não foi configurado para este workflow.")
   if self.video_node and video_ref:
    if self.video_node not in graph: raise RuntimeError("Nó de vídeo configurado não existe.")
    if self.comfy_input is None or not self.comfy_input.is_dir():
