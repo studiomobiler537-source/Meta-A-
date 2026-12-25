@@ -1,35 +1,30 @@
-# FRAME STUDIO — Etapas 3 e 4: motor local e execução persistente
+# FRAME STUDIO — instalação do motor local
 
-## O que foi criado
-O motor fica isolado em `video_engine/`. A API e o worker compartilham uma fila SQLite persistente (WAL). O worker é um processo independente do navegador, consulta a fila, registra progresso e recupera tarefas interrompidas após reinicialização. Apenas um render por vez é permitido inicialmente para evitar estouro de VRAM.
+## Arquitetura
+- PWA: interface e biblioteca local de projetos.
+- FastAPI: API local protegida por token.
+- SQLite WAL: fila persistente, estado e recuperação.
+- Worker independente: continua quando o navegador é fechado.
+- ComfyUI: executa um workflow de vídeo local com os modelos instalados pelo usuário.
+- FFmpeg: normaliza e une clipes MP4.
 
-## Como funciona ao fechar o app
-1. A API grava a tarefa no banco persistente.
-2. O worker independente lê a fila e processa.
-3. Fechar o PWA/navegador não encerra o worker.
-4. Ao reabrir, o app pode consultar o status pela API.
-5. Se o computador desligar ou reiniciar, a fila permanece no SQLite; ao iniciar novamente, tarefas interrompidas voltam para a fila.
+## Windows
+1. Instale Python 3.11+.
+2. Execute `./video_engine/install_windows.ps1`.
+3. Copie o token criado em `video_engine/.env` para as configurações do FRAME STUDIO.
+4. Instale e configure ComfyUI e um modelo compatível com sua GPU. Exporte um workflow usando o formato API.
+5. Configure no .env o caminho do workflow, o ID do nó de prompt e, se desejar, os nós de imagem/vídeo.
+6. Inicie ComfyUI e `video_engine/run_windows.bat`.
+7. Inicie a API em outro terminal: `video_engine/.venv/Scripts/python.exe -m uvicorn server.main:app --host 127.0.0.1 --port 8001`.
 
-**Limite real:** isso não mantém o computador renderizando desligado, sem energia ou com o processo/serviço parado. Para renderização sem o app aberto, o computador precisa ficar ligado e sem entrar em suspensão.
+A API escuta somente no computador local por padrão. Não abra a porta para a internet. O acesso por outro dispositivo exige uma configuração privada e segura.
 
-## Hardware e RTX 4090
-O diagnóstico consulta CPU, memória RAM, GPU NVIDIA, VRAM, driver, CUDA/PyTorch e FFmpeg. Não cria, simula nem reserva uma RTX 4090. O desempenho depende do modelo escolhido, resolução, duração, precisão, memória e hardware real. O pacote PyTorch/CUDA precisa ser instalado de acordo com o equipamento, portanto não é instalado automaticamente.
+## Uso e persistência
+A API grava os arquivos de referência em `video_engine/data/references/`, salva a tarefa no SQLite e devolve um ID. O worker busca a tarefa, envia o workflow ao ComfyUI e salva o MP4. A interface consulta o estado pela API. Fechar o app não interrompe o worker. Desligar/suspender o computador ou encerrar o worker interrompe o cálculo; a tarefa pendente pode ser retomada após reiniciar.
 
-## Instalação inicial no Windows
-- Instale Python 3.11+.
-- Execute `video_engine/install_windows.ps1` no PowerShell.
-- Inicie `video_engine/run_windows.bat`.
-- Em outro terminal, na raiz do repositório, inicie a API: `video_engine/.venv/Scripts/python.exe -m uvicorn server.main:app --host 127.0.0.1 --port 8001`.
-
-O script incluído inicia o worker em terminal. Para mantê-lo após fechar a sessão do usuário, ele ainda precisa ser registrado como tarefa agendada/serviço do Windows. No Linux, existe um modelo systemd em `video_engine/frame-engine.service.example`.
-
-## API local
-- `GET /api/engine/health`: estado da API, fila e hardware.
-- `POST /api/jobs`: salva nova tarefa na fila.
-- `GET /api/jobs/{job_id}`: consulta progresso persistido.
-- `GET /api/jobs`: lista tarefas recentes.
-
-Por segurança, o servidor padrão escuta em `127.0.0.1`; não o exponha publicamente sem autenticação, autorização, limites de upload e HTTPS.
-
-## Estado do modelo
-O adapter está deliberadamente desativado. Ainda falta selecionar e integrar um modelo de vídeo real, baixar os pesos oficiais, configurar PyTorch/CUDA, validar a VRAM e ligar a montagem MP4 com FFmpeg. Até isso acontecer, o motor não pode produzir vídeos e nunca marcará uma tarefa como concluída falsamente.
+## Limites e compatibilidade
+- Máximo 35 imagens; até 4 vídeos de referência; cada arquivo até 50 MB e total 200 MB.
+- O adaptador consegue enviar a primeira imagem se o nó de imagem estiver configurado.
+- Vídeos ficam salvos localmente; para usá-los dentro do workflow, configure um nó LoadVideo compatível e o diretório de entrada do ComfyUI.
+- Duração, FPS e resolução precisam respeitar o modelo e a memória disponível.
+- Nenhuma GPU é simulada. A instalação de CUDA/PyTorch depende do hardware detectado.
