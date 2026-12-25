@@ -1,16 +1,21 @@
 {
   "id": "./",
-  "name": "Frame — AI Video Studio",
-  "short_name": "Frame Studio",
-  "description": "Estúdio pessoal para planejar histórias e projetos audiovisuais.",
+  "name": "FRAME STUDIO — Story Creator",
+  "short_name": "FRAME STUDIO",
+  "description": "Estúdio cartoon para criar e organizar histórias visuais.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0c0c0e",
-  "theme_color": "#101010",
+  "background_color": "#fff8ee",
+  "theme_color": "#fff8ee",
   "icons": [
-    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
   ]
 }
