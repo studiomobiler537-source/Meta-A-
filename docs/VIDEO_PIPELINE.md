@@ -1,37 +1,37 @@
-# Video generation pipeline
+# FRAME STUDIO video pipeline
 
-## What exists now
+## Implemented
+1. Browser PWA saves the project bible and storyboard locally.
+2. The user configures the local API address and private token.
+3. FastAPI validates prompt length, duration, aspect ratio, upload types and file-size limits.
+4. Reference files are stored on the local computer; the job is written to SQLite WAL.
+5. The independent worker claims one job at a time and survives browser closure.
+6. The ComfyUI adapter submits an API-format workflow to the local ComfyUI server, streams model progress over its WebSocket when available, and retrieves an MP4 from the history/output endpoint.
+7. The API serves the validated MP4 to the authenticated PWA.
+8. FFmpeg can normalize and concatenate generated scene clips using a JSON manifest.
 
-- Static PWA for planning projects.
-- Local browser storage for project drafts.
-- A FastAPI backend contract with duration validation (1–24 minutes).
-- A provider interface that refuses to claim generation when no provider is configured.
+## What is needed on the render computer
+- Python 3.11+ and the dependencies in requirements.txt.
+- ComfyUI running locally.
+- An open video model compatible with the computer's actual GPU/VRAM and its matching PyTorch/CUDA setup.
+- A ComfyUI workflow exported with **Save (API Format)**.
+- Prompt node ID and input name configured in the private .env file.
+- Optional image/video input node IDs for reference media.
+- FFmpeg for the separate multi-clip assembly utility.
 
-## What is required for real video output
+## Current scope and limitations
+The integrated API currently submits one prompt as one generation job. It does not yet automatically send every storyboard scene as a separate model call and join them into a complete episode. The first configured image reference is mapped to one configured image node; the first video reference can be mapped to a configured LoadVideo node. Additional references are safely stored locally but require matching workflow inputs to influence generation.
 
-1. **Prompt understanding** — convert the full user brief into a structured story bible: characters, wardrobe, locations, visual style, dialogue, continuity rules and exclusions.
-2. **Scene planning** — divide the target duration into shots with start/end times, shot descriptions, dialogue, camera direction and reference assets.
-3. **Provider adapter** — submit individual shots to a real video model and poll job status.
-4. **Continuity management** — reuse character reference images and stable descriptions across shots. This improves consistency but cannot guarantee perfect identity.
-5. **Storage** — save source references and generated clips in object storage. Browser localStorage is not suitable for large video files.
-6. **Assembly** — concatenate and mix clips with a media pipeline (for example FFmpeg on a server or user device), then provide a downloadable MP4.
-7. **Safety and reliability** — validate uploads, enforce size limits, handle provider failures, retries, timeouts, content rules and deletion requests.
+The adapter does not ship model weights or guess the user's GPU configuration. A ComfyUI server being reachable does not guarantee that the selected model is loaded or that VRAM is sufficient. A workflow can still fail if nodes, custom nodes, models or filenames do not match.
 
-## Why this cannot be unlimited and free by default
+## Progress and persistence
+The worker reports queue, execution and model progress when ComfyUI emits WebSocket progress events. 100% is only reported after an MP4 output is received and validated. If the WebSocket is unavailable, progress may remain at coarse queue/stage values while history is polled.
 
-Video generation consumes substantial GPU time and storage. GitHub Pages only serves static files; it does not run a persistent GPU inference server. A public frontend must not expose provider secrets. Free external services can impose quotas, rate limits, queue delays, watermarks or terms that change over time.
+The browser may close while the worker and API remain active. The computer must stay powered and awake. SQLite retains queued tasks; interrupted tasks are returned to the queue when the worker starts again. A model render itself is not checkpointed by this queue, so a render interrupted mid-inference may need to start again.
 
-A genuinely free path is possible only when the compute is supplied by the user’s own compatible hardware or a third party that explicitly offers a free allowance. That is not the same as unlimited cloud generation.
-
-## Provider integration contract
-
-Implement `VideoProvider` in `server/providers/` and select it server-side using environment configuration. The provider must return a real job identifier and later a real output URL. Never return a fabricated success response.
-
-## Suggested development order
-
-- Add editable scene cards and exportable JSON storyboard.
-- Add project backup/import so drafts can move between devices.
-- Add provider status and job queue.
-- Integrate one provider after checking its current API, pricing, free allowance and terms.
-- Add clip review and timeline assembly.
-- Add optional public gallery only after upload moderation, storage, privacy and deletion controls exist.
+## Future work
+- Convert story bible into structured per-shot prompts.
+- Generate scene clips in order and feed prior-scene final frames into the next scene.
+- Use multiple reference images with a model/workflow that supports them.
+- Assemble all generated scenes automatically with FFmpeg.
+- Add retry controls, storage cleanup, and detailed diagnostics.
