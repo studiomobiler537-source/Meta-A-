@@ -1,6 +1,6 @@
 """Loopback-only API for FRAME STUDIO."""
 from __future__ import annotations
-import os,uuid
+import os,uuid,secrets
 from pathlib import Path
 from fastapi import FastAPI,File,Form,HTTPException,UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +11,15 @@ from video_engine.engine import create_job as enqueue_job,get_job as read_job,li
 from video_engine.hardware import inspect_hardware
 app=FastAPI(title="FRAME STUDIO Local Video Engine API",version="1.0.0")
 origins=[x.strip() for x in os.getenv("ALLOWED_ORIGINS","https://studiomobiler537-source.github.io,http://localhost:8000,http://127.0.0.1:8000").split(",") if x.strip()]
-app.add_middleware(CORSMiddleware,allow_origins=origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["Content-Type"])
+app.add_middleware(CORSMiddleware,allow_origins=origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["Content-Type","X-Frame-Token"])
+@app.middleware("http")
+async def require_local_token(request,call_next):
+ if request.url.path.startswith("/api/jobs") and os.getenv("FRAME_API_TOKEN"):
+  supplied=request.headers.get("X-Frame-Token","")
+  if not secrets.compare_digest(supplied,os.environ["FRAME_API_TOKEN"]):
+   from fastapi.responses import JSONResponse
+   return JSONResponse(status_code=401,content={"detail":"Token local ausente ou inválido."})
+ return await call_next(request)
 class GenerateRequest(BaseModel):
  prompt:str=Field(min_length=10,max_length=20000)
  duration_seconds:int=Field(default=5,ge=3,le=60)
