@@ -1,68 +1,71 @@
-"""Local ComfyUI adapter. No cloud generation API is used."""
+"""ComfyUI adapter for a locally installed, user-configured video workflow."""
 from __future__ import annotations
-import json, os, time, urllib.request, urllib.parse
+import json,os,time,uuid,urllib.parse,urllib.request
 from pathlib import Path
 from typing import Callable
 from ..config import OUTPUT_DIR
-
 class ComfyUIProvider:
-    """Runs a user-supplied ComfyUI API workflow on this computer."""
-    def __init__(self):
-        self.base=os.getenv("FRAME_COMFY_URL","http://127.0.0.1:8188").rstrip("/")
-        self.workflow_path=Path(os.getenv("FRAME_COMFY_WORKFLOW","video_engine/workflows/video_api.json"))
-        self.prompt_node=os.getenv("FRAME_COMFY_PROMPT_NODE","")
-        self.prompt_input=os.getenv("FRAME_COMFY_PROMPT_INPUT","text")
-        self.negative_node=os.getenv("FRAME_COMFY_NEGATIVE_NODE","")
-        self.negative_input=os.getenv("FRAME_COMFY_NEGATIVE_INPUT","text")
-        self.timeout=max(60,int(os.getenv("FRAME_COMFY_TIMEOUT","7200")))
-
-    def _request(self,path,payload=None):
-        data=None if payload is None else json.dumps(payload).encode()
-        req=urllib.request.Request(self.base+path,data=data,headers={"Content-Type":"application/json"} if data else {})
-        with urllib.request.urlopen(req,timeout=60) as response:
-            return response.read()
-
-    def generate(self,job:dict,progress_callback:Callable):
-        if not self.workflow_path.is_file():
-            raise RuntimeError("Workflow ComfyUI ausente. Exporte um workflow em formato API e configure FRAME_COMFY_WORKFLOW.")
-        if not self.prompt_node:
-            raise RuntimeError("Configure FRAME_COMFY_PROMPT_NODE e FRAME_COMFY_PROMPT_INPUT no .env.")
-        workflow=json.loads(self.workflow_path.read_text(encoding="utf-8"))
-        if self.prompt_node not in workflow:
-            raise RuntimeError("O nó de prompt configurado não existe no workflow.")
-        workflow[self.prompt_node].setdefault("inputs",{})[self.prompt_input]=job["prompt"]
-        if self.negative_node:
-            if self.negative_node not in workflow:
-                raise RuntimeError("O nó de prompt negativo configurado não existe.")
-            workflow[self.negative_node].setdefault("inputs",{})[self.negative_input]=os.getenv("FRAME_COMFY_NEGATIVE_PROMPT","")
-        result=json.loads(self._request("/prompt",{"prompt":workflow,"client_id":"frame-studio-local"}))
-        prompt_id=result.get("prompt_id")
-        if not prompt_id:
-            raise RuntimeError("ComfyUI não retornou prompt_id.")
-        deadline=time.time()+self.timeout
-        progress_callback(5,"Modelo local","Tarefa enviada ao ComfyUI.")
-        while time.time()<deadline:
-            time.sleep(3)
-            history=json.loads(self._request("/history/"+prompt_id))
-            item=history.get(prompt_id)
-            if not item:
-                continue
-            status=item.get("status",{})
-            if status.get("status_str")=="error":
-                raise RuntimeError("ComfyUI informou falha ao executar o workflow.")
-            for node in item.get("outputs",{}).values():
-                for kind in ("videos","gifs"):
-                    for file in node.get(kind,[]):
-                        filename=file.get("filename","")
-                        if Path(filename).suffix.lower()!=".mp4":
-                            continue
-                        query=urllib.parse.urlencode({k:file[k] for k in ("filename","subfolder","type") if k in file})
-                        raw=self._request("/view?"+query)
-                        target=OUTPUT_DIR/(job["job_id"]+".mp4")
-                        target.write_bytes(raw)
-                        progress_callback(95,"Validando vídeo","MP4 recebido do modelo local.")
-                        return str(target)
-            if status.get("status_str")=="success" or status.get("completed"):
-                raise RuntimeError("Workflow terminou sem MP4. Configure um nó de saída de vídeo MP4.")
-            progress_callback(45,"Gerando cena","O modelo local ainda está processando.")
-        raise TimeoutError("Tempo limite aguardando o ComfyUI.")
+ def __init__(self):
+  self.base=os.getenv("FRAME_COMFY_URL","http://127.0.0.1:8188").rstrip("/")
+  self.workflow=Path(os.getenv("FRAME_COMFY_WORKFLOW","video_engine/workflows/video_api.json")).expanduser()
+  self.prompt_node=os.getenv("FRAME_COMFY_PROMPT_NODE",""); self.prompt_input=os.getenv("FRAME_COMFY_PROMPT_INPUT","text")
+  self.image_node=os.getenv("FRAME_COMFY_IMAGE_NODE",""); self.image_input=os.getenv("FRAME_COMFY_IMAGE_INPUT","image")
+  self.timeout=max(60,int(os.getenv("FRAME_COMFY_TIMEOUT","7200")))
+ def _request(self,path,data=None,content_type=None,timeout=60):
+  headers={}
+  if data is not None: headers["Content-Type"]=content_type or "application/json"
+  req=urllib.request.Request(self.base+path,data=data,headers=headers)
+  with urllib.request.urlopen(req,timeout=timeout) as response: return response.read()
+ def _upload_image(self,path:Path)->str:
+  boundary="----FrameStudio"+uuid.uuid4().hex
+  body=(f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{path.name}"\r\nContent-Type: application/octet-stream\r\n\r\n').encode()+path.read_bytes()+f'\r\n--{boundary}--\r\n'.encode()
+  result=json.loads(self._request("/upload/image",body,f"multipart/form-data; boundary={boundary}"))
+  if not result.get("name"): raise RuntimeError("ComfyUI não confirmou o upload da imagem.")
+  return result["name"]
+ def generate(self,job:dict,progress:Callable)->str:
+  if not self.workflow.is_file(): raise RuntimeError("Workflow ComfyUI não encontrado. Exporte um workflow local em formato API.")
+  if not self.prompt_node: raise RuntimeError("Configure FRAME_COMFY_PROMPT_NODE e FRAME_COMFY_PROMPT_INPUT no .env.")
+  graph=json.loads(self.workflow.read_text(encoding="utf-8"))
+  if self.prompt_node not in graph: raise RuntimeError(f"Nó de prompt {self.prompt_node} não existe.")
+  graph[self.prompt_node].setdefault("inputs",{})[self.prompt_input]=job["prompt"]
+  fps=max(1,int(os.getenv("FRAME_COMFY_FPS","16"))); frames=max(17,int(job.get("duration_seconds",5)*fps)+1)
+  tokens={"{{duration_seconds}}":int(job.get("duration_seconds",5)),"{{frame_count}}":frames,"{{fps}}":fps,"{{width}}":int(os.getenv("FRAME_COMFY_WIDTH","832")),"{{height}}":int(os.getenv("FRAME_COMFY_HEIGHT","480"))}
+  for node in graph.values():
+   for key,value in list(node.get("inputs",{}).items()):
+    if isinstance(value,str) and value in tokens: node["inputs"][key]=tokens[value]
+  extra=os.getenv("FRAME_COMFY_INPUTS_JSON","")
+  if extra:
+   for node_id,values in json.loads(extra).items():
+    if node_id not in graph: raise RuntimeError(f"Nó configurado não existe: {node_id}")
+    graph[node_id].setdefault("inputs",{}).update(values)
+  image_ref=next((Path(x["path"]) for x in job.get("reference_images",[]) if x.get("path") and Path(x["path"]).is_file()),None)
+  if self.image_node and image_ref:
+   if self.image_node not in graph: raise RuntimeError("Nó de imagem configurado não existe.")
+   graph[self.image_node].setdefault("inputs",{})[self.image_input]=self._upload_image(image_ref)
+  progress(3,"Enviando workflow","Enviando a tarefa para o modelo local.")
+  response=json.loads(self._request("/prompt",json.dumps({"prompt":graph,"client_id":"frame-studio-local"}).encode()))
+  prompt_id=response.get("prompt_id")
+  if not prompt_id: raise RuntimeError("ComfyUI recusou o workflow: "+json.dumps(response.get("node_errors",response),ensure_ascii=False)[:1000])
+  deadline=time.time()+self.timeout; stage=""
+  while time.time()<deadline:
+   time.sleep(3)
+   history=json.loads(self._request("/history/"+urllib.parse.quote(prompt_id)))
+   item=history.get(prompt_id)
+   if not item:
+    if stage!="queued": progress(5,"Na fila","Aguardando o modelo local."); stage="queued"
+    continue
+   status=item.get("status",{})
+   if status.get("status_str")=="error": raise RuntimeError("Workflow falhou no ComfyUI. Consulte o terminal do ComfyUI.")
+   for node in item.get("outputs",{}).values():
+    for key in ("videos","gifs"):
+     for file in node.get(key,[]):
+      if Path(file.get("filename","")).suffix.lower()!=".mp4": continue
+      query=urllib.parse.urlencode({k:file[k] for k in ("filename","subfolder","type") if k in file})
+      raw=self._request("/view?"+query,timeout=180)
+      target=OUTPUT_DIR/(job["job_id"]+".mp4"); target.write_bytes(raw)
+      if len(raw)<1024: raise RuntimeError("O arquivo MP4 recebido está incompleto.")
+      progress(99,"Validando MP4","O vídeo foi recebido; validando o arquivo final.")
+      return str(target)
+   if status.get("status_str")=="success" or status.get("completed"): raise RuntimeError("Workflow terminou sem MP4. Configure um nó Save Video com saída MP4.")
+   if stage!="running": progress(10,"Gerando vídeo","O modelo está processando os quadros."); stage="running"
+  raise TimeoutError("Tempo limite de geração excedido; a tarefa não será marcada como concluída.")
