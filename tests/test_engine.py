@@ -1,4 +1,6 @@
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import video_engine.engine as engine
 
 def test_queue_persists_and_claims_one_job(tmp_path, monkeypatch):
