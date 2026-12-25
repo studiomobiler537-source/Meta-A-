@@ -10,6 +10,8 @@ class ComfyUIProvider:
   self.workflow=Path(os.getenv("FRAME_COMFY_WORKFLOW","video_engine/workflows/video_api.json")).expanduser()
   self.prompt_node=os.getenv("FRAME_COMFY_PROMPT_NODE",""); self.prompt_input=os.getenv("FRAME_COMFY_PROMPT_INPUT","text")
   self.image_node=os.getenv("FRAME_COMFY_IMAGE_NODE",""); self.image_input=os.getenv("FRAME_COMFY_IMAGE_INPUT","image")
+  self.video_node=os.getenv("FRAME_COMFY_VIDEO_NODE",""); self.video_input=os.getenv("FRAME_COMFY_VIDEO_INPUT","file")
+  self.comfy_input=Path(os.getenv("FRAME_COMFY_INPUT_DIR","")).expanduser() if os.getenv("FRAME_COMFY_INPUT_DIR") else None
   self.timeout=max(60,int(os.getenv("FRAME_COMFY_TIMEOUT","7200")))
  def _request(self,path,data=None,content_type=None,timeout=60):
   headers={}
@@ -42,6 +44,15 @@ class ComfyUIProvider:
   if self.image_node and image_ref:
    if self.image_node not in graph: raise RuntimeError("Nó de imagem configurado não existe.")
    graph[self.image_node].setdefault("inputs",{})[self.image_input]=self._upload_image(image_ref)
+  video_ref=next((Path(x["path"]) for x in job.get("reference_videos",[]) if x.get("path") and Path(x["path"]).is_file()),None)
+  if self.video_node and video_ref:
+   if self.video_node not in graph: raise RuntimeError("Nó de vídeo configurado não existe.")
+   if self.comfy_input is None or not self.comfy_input.is_dir():
+    raise RuntimeError("Configure FRAME_COMFY_INPUT_DIR com a pasta input do ComfyUI para usar vídeo de referência.")
+   import shutil
+   copied=self.comfy_input/(job["job_id"]+video_ref.suffix.lower())
+   shutil.copy2(video_ref,copied)
+   graph[self.video_node].setdefault("inputs",{})[self.video_input]=copied.name
   progress(3,"Enviando workflow","Enviando a tarefa para o modelo local.")
   response=json.loads(self._request("/prompt",json.dumps({"prompt":graph,"client_id":"frame-studio-local"}).encode()))
   prompt_id=response.get("prompt_id")
