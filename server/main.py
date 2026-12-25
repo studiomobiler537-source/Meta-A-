@@ -14,10 +14,13 @@ origins=[x.strip() for x in os.getenv("ALLOWED_ORIGINS","https://studiomobiler53
 app.add_middleware(CORSMiddleware,allow_origins=origins,allow_credentials=False,allow_methods=["GET","POST"],allow_headers=["Content-Type","X-Frame-Token"])
 @app.middleware("http")
 async def require_local_token(request,call_next):
- if request.url.path.startswith("/api/jobs") and os.getenv("FRAME_API_TOKEN"):
+ if request.url.path.startswith("/api/jobs"):
+  expected=os.getenv("FRAME_API_TOKEN","")
   supplied=request.headers.get("X-Frame-Token","")
-  if not secrets.compare_digest(supplied,os.environ["FRAME_API_TOKEN"]):
-   from fastapi.responses import JSONResponse
+  from fastapi.responses import JSONResponse
+  if not expected:
+   return JSONResponse(status_code=503,content={"detail":"Configure FRAME_API_TOKEN em video_engine/.env antes de usar a API."})
+  if not secrets.compare_digest(supplied,expected):
    return JSONResponse(status_code=401,content={"detail":"Token local ausente ou inválido."})
  return await call_next(request)
 class GenerateRequest(BaseModel):
