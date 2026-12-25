@@ -7,6 +7,7 @@ from server.providers.unconfigured import UnconfiguredVideoProvider
 from server.providers.base import VideoJobRequest
 
 app = FastAPI(title="Frame Studio API", version="0.1.0")
+provider = UnconfiguredVideoProvider()
 
 allowed_origins = [
     origin.strip()
