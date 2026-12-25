@@ -1,8 +1,9 @@
 """Run as a separate long-lived process; closing the browser does not stop it."""
 from __future__ import annotations
-import logging, os, signal, time
+import json, logging, os, signal, time
+from datetime import datetime, timezone
 from pathlib import Path
-from .config import POLL_SECONDS
+from .config import POLL_SECONDS, HEARTBEAT_PATH
 from .engine import claim_next, recover_interrupted, update_job
 from .hardware import inspect_hardware
 from .providers.unconfigured import UnconfiguredProvider
@@ -38,6 +39,7 @@ def main():
         log.exception("Não foi possível iniciar o provedor.")
         return
     while not STOP:
+        HEARTBEAT_PATH.write_text(json.dumps({"pid":os.getpid(),"updated_at":datetime.now(timezone.utc).isoformat()}),encoding="utf-8")
         job=claim_next()
         if not job:
             time.sleep(POLL_SECONDS)
