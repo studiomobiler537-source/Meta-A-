@@ -18,7 +18,7 @@ Open `http://localhost:8000`.
 
 ## Publish as a website / install as an app
 
-Enable GitHub Pages for the `main` branch and repository root. Open the published HTTPS URL in Chrome on Android, then use the browser menu and choose **Install app** or **Add to Home screen** when available.
+In GitHub, open **Settings → Pages** and select **GitHub Actions** as the build/deployment source. The workflow in `.github/workflows/pages.yml` will publish the site after a push to `main`. Open the published HTTPS URL in Chrome on Android, then use the browser menu and choose **Install app** or **Add to Home screen** when available.
 
 ## Important: actual video generation
 
